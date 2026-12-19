@@ -1,0 +1,5 @@
+{
+  "data_file": "render/data_husary.json.gz",
+  "tag": "segments-husary",
+  "note": "Husary murattal build. Remove or change this file to build a different reciter; make_segment.py reads it when DATA_FILE/TAG are not set."
+}

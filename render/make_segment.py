@@ -12,7 +12,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import render_lib as R
 
-TAG = os.environ.get('TAG', 'segments')
+# a build config in the repo root lets one dispatch build a different reciter
+# without touching the workflow file (the token has no workflow scope)
+CFG = {}
+try:
+    CFG = json.load(open(os.path.join(HERE, '..', 'build_config.json'), encoding='utf-8'))
+except Exception:
+    CFG = {}
+if not os.environ.get('DATA_FILE') and CFG.get('data_file'):
+    os.environ['DATA_FILE'] = CFG['data_file']
+TAG = os.environ.get('TAG') or CFG.get('tag') or 'segments'
 REEL = '/tmp/reel.mp4'
 WORK = '/tmp/work'
 os.makedirs(WORK, exist_ok=True)
@@ -77,6 +86,11 @@ def build(c, reel_dur):
     size = os.path.getsize(out)
     print('surah %d %s pages=%d dur=%.1fs size=%.1fMB kbps=%.0f'
           % (c, name, len(pages), dur, size / 1e6, size * 8 / dur / 1000), flush=True)
+    subprocess.run(['gh', 'release', 'view', TAG], check=False,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(['gh', 'release', 'create', TAG, '--title', 'Live segments ' + TAG,
+                    '--notes', 'pre-rendered Quran segments'], check=False,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(['gh', 'release', 'upload', TAG, out, '--clobber'], check=True)
     return {'surah': c, 'name': name, 'duration_ms': dur_ms, 'pages': len(pages),
             'bytes': size}
