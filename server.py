@@ -165,6 +165,12 @@ def stream():
     while True:
         pending = nxt
         repeat = False
+        # the playlist follows the manifest order, which may skip surahs
+        # (for example while long ones are being re-rendered)
+        order = [s["surah"] for s in segments] or [1]
+        if nxt not in order:
+            nxt = order[0]
+        i = order.index(nxt)
         url = seg_url(nxt)
         waited = 0
         while not url_ok(url):
@@ -182,15 +188,18 @@ def stream():
             if waited >= MAX_WAIT:
                 log("giving up on", nxt, "for now, skipping")
                 state["skipped"].append(nxt)
-                nxt += 1
+                i = (i + 1) % len(order)
+                nxt = order[i]
                 url = seg_url(nxt)
                 waited = 0
         else:
-            queue = [nxt]
-            k = nxt + 1
-            while k <= 114 and url_ok(seg_url(k)):
-                queue.append(k)
-                k += 1
+            queue = []
+            j = i
+            while j < len(order) and url_ok(seg_url(order[j])):
+                queue.append(order[j])
+                j += 1
+            if not queue:
+                queue = [nxt]
 
         write_list(queue)
         state["waiting_for"] = None
@@ -282,9 +291,8 @@ def stream():
         if repeat:
             nxt = pending
         else:
-            nxt = queue[0] + done
-        if nxt > 114:
-            nxt = 1
+            idx = order.index(queue[0]) if queue[0] in order else 0
+            nxt = order[(idx + done) % len(order)]
         log("next surah", nxt, "last", last)
         time.sleep(3)
 
