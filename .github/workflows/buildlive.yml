@@ -27,7 +27,11 @@ jobs:
         with:
           python-version: '3.11'
       - name: deps
-        run: pip install pillow
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install pillow
+          ffmpeg -version | head -1
       - name: build reel
         run: python render/build_reel.py
       - name: publish reel
@@ -66,7 +70,11 @@ jobs:
         with:
           python-version: '3.11'
       - name: deps
-        run: pip install pillow
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install pillow
+          ffmpeg -version | head -1
       - name: get reel
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
