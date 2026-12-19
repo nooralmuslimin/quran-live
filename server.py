@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 RTMP = os.environ.get("RTMP_URL", "").strip()
 RTMP2 = os.environ.get("RTMP_URL_2", "").strip()
+OUTPUTS = os.environ.get("OUTPUTS", "youtube").strip().lower()
 MANIFEST_URL = os.environ.get(
     "MANIFEST_URL",
     "https://raw.githubusercontent.com/nooralmuslimin/quran-live/main/manifest.json",
@@ -154,7 +155,7 @@ def start_surah():
 
 def stream():
     load_manifest()
-    if not RTMP:
+    if not RTMP and not RTMP2:
         state["status"] = "no-key"
         while True:
             time.sleep(60)
@@ -206,19 +207,25 @@ def stream():
             "-c", "copy",
             "-progress", "pipe:1", "-nostats",
         ]
-        if RTMP2:
-            # one remux, two RTMP destinations: the segments are already encoded,
-            # so this is a copy, not a second encode. onfail=ignore keeps the
-            # YouTube output alive if the second destination ever rejects us.
+        dests = []
+        if "youtube" in OUTPUTS and RTMP:
+            dests.append(RTMP)
+        if "restream" in OUTPUTS and RTMP2:
+            dests.append(RTMP2)
+        if not dests:
+            dests = [RTMP or RTMP2]
+        if len(dests) > 1:
+            # one remux, several RTMP destinations: the segments are already
+            # encoded, so this is a copy, not a second encode. onfail=ignore
+            # keeps the other outputs alive if one destination rejects us.
             slaves = "|".join(
                 "[f=flv:onfail=ignore:flvflags=no_duration_filesize]" + u
-                for u in (RTMP, RTMP2)
+                for u in dests
             )
             cmd += ["-tag:v", "7", "-tag:a", "10", "-f", "tee", slaves]
-            state["outputs"] = 2
         else:
-            cmd += ["-flvflags", "no_duration_filesize", "-f", "flv", RTMP]
-            state["outputs"] = 1
+            cmd += ["-flvflags", "no_duration_filesize", "-f", "flv", dests[0]]
+        state["outputs"] = len(dests)
         while state.get("paused"):
             state["status"] = "paused"
             time.sleep(2)
