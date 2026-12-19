@@ -7,6 +7,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 RTMP = os.environ.get("RTMP_URL", "").strip()
+RTMP2 = os.environ.get("RTMP_URL_2", "").strip()
 MANIFEST_URL = os.environ.get(
     "MANIFEST_URL",
     "https://raw.githubusercontent.com/nooralmuslimin/quran-live/main/manifest.json",
@@ -44,10 +45,11 @@ def log(*a):
 
 
 def redact(text):
-    if RTMP:
-        key = RTMP.rsplit("/", 1)[-1]
-        if key and key in text:
-            text = text.replace(key, "***KEY***")
+    for url in (RTMP, RTMP2):
+        if url:
+            key = url.rsplit("/", 1)[-1]
+            if key and key in text:
+                text = text.replace(key, "***KEY***")
     return text
 
 
@@ -202,10 +204,21 @@ def stream():
             "-f", "concat", "-safe", "0", "-i", LIST,
             "-map", "0:v:0", "-map", "0:a:0",
             "-c", "copy",
-            "-flvflags", "no_duration_filesize",
             "-progress", "pipe:1", "-nostats",
-            "-f", "flv", RTMP,
         ]
+        if RTMP2:
+            # one remux, two RTMP destinations: the segments are already encoded,
+            # so this is a copy, not a second encode. onfail=ignore keeps the
+            # YouTube output alive if the second destination ever rejects us.
+            slaves = "|".join(
+                "[f=flv:onfail=ignore:flvflags=no_duration_filesize]" + u
+                for u in (RTMP, RTMP2)
+            )
+            cmd += ["-tag:v", "7", "-tag:a", "10", "-f", "tee", slaves]
+            state["outputs"] = 2
+        else:
+            cmd += ["-flvflags", "no_duration_filesize", "-f", "flv", RTMP]
+            state["outputs"] = 1
         while state.get("paused"):
             state["status"] = "paused"
             time.sleep(2)
