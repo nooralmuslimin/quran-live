@@ -10,6 +10,8 @@ BITRATE = 128000.0  # quranicaudio Dosari mp3s are 128 kbps CBR
 
 state = {
     "status": "booting",
+    "stream_seconds": 0.0,
+    "audio_track": True,
     "surahs": 0,
     "since": None,
     "restarts": 0,
@@ -99,14 +101,26 @@ def stream():
             "-map", "0:v:0", "-map", "1:a:0",
             "-c:v", "copy", "-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2",
             "-flvflags", "no_duration_filesize",
+            "-progress", "pipe:1", "-nostats",
             "-f", "flv", RTMP,
         ]
         log("push start at surah", start, "restarts", state["restarts"])
         started = time.time()
         state["status"] = "connecting"
-        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              bufsize=1, universal_newlines=True)
         state["since"] = started
+
+        def pump_out(proc):
+            for line in proc.stdout:
+                line = line.strip()
+                if line.startswith("out_time_ms="):
+                    try:
+                        secs = int(line.split("=", 1)[1]) / 1000000.0
+                        state["stream_seconds"] = max(0.0, secs)
+                    except ValueError:
+                        pass
+        threading.Thread(target=pump_out, args=(p,), daemon=True).start()
 
         def pump(proc):
             for line in proc.stderr:
@@ -140,6 +154,10 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         s = dict(state)
         s["uptime_seconds"] = int(time.time() - s["since"]) if s.get("since") else 0
+        pos = s.get("audio_seconds", 0.0) + s.get("stream_seconds", 0.0)
+        s["position_seconds"] = int(pos)
+        s["position_hours"] = round(pos / 3600.0, 2)
+        s["current_surah"] = surah_at(pos) if pos else s.get("current_surah")
         s["audio_hours"] = round(s.get("audio_seconds", 0) / 3600.0, 2)
         s["server_time"] = int(time.time())
         self._send(json.dumps(s).encode())
