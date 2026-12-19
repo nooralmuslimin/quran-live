@@ -3,6 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
 WORKDIR /app
 COPY server.py .
 COPY manifest.json .
+COPY app.py .
 ENV PORT=8080
 EXPOSE 8080
 CMD ["python3", "server.py"]
