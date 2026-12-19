@@ -231,8 +231,26 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
+def keepalive():
+    """Render's free plan spins a web service down after 15 idle minutes; an
+    inbound request to our own public URL resets that timer."""
+    url = os.environ.get("RENDER_EXTERNAL_URL", "").strip()
+    if not url:
+        log("no RENDER_EXTERNAL_URL; keepalive off")
+        return
+    while True:
+        time.sleep(240)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "quran-live-keepalive"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                log("keepalive", r.status)
+        except Exception as e:
+            log("keepalive failed", repr(e)[:150])
+
+
 if __name__ == "__main__":
     threading.Thread(target=stream, daemon=True).start()
+    threading.Thread(target=keepalive, daemon=True).start()
     port = int(os.environ.get("PORT", 8080))
     log("listening on", port)
     HTTPServer(("0.0.0.0", port), H).serve_forever()
