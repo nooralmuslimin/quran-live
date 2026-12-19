@@ -9,19 +9,19 @@ Nothing is retyped, normalised or OCR'd.
 import gzip, json, os, re
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1080, 1920
+W, H = 1920, 1080
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = os.path.join(HERE, 'fonts/AmiriQuran-Regular.ttf')
 FONT_TITLE = os.path.join(HERE, 'fonts/Amiri-Bold.ttf')
 FONT_UI = os.path.join(HERE, 'fonts/Amiri-Regular.ttf')
 DATA = os.path.join(HERE, 'data.json.gz')
-PANEL = (44, 258, 1036, 1704)
-PAD = 40
+PANEL = (238, 182, 1682, 918)
+PAD = 44
 TEXT_W = PANEL[2] - PANEL[0] - 2 * PAD
 GOLD = (236, 203, 126)
 TEXT_COL = (255, 253, 247)
-VERSE_FONT_SIZE = 64
-LINE_RATIO = 2.05
+VERSE_FONT_SIZE = 60
+LINE_RATIO = 1.92
 AR_DIGITS = '٠١٢٣٤٥٦٧٨٩'
 WAQF = set('\u06D6\u06D7\u06D8\u06D9\u06DA\u06DB\u06DC\u06DD\u06DE\u06DF\u06E0\u06E1'
            '\u06E2\u06E3\u06E4\u06E5\u06E6\u06E7\u06E8\u06E9\u06EA\u06EB\u06EC\u06ED')
@@ -158,52 +158,68 @@ def build_pages(c, audio_duration_ms=None):
     return ch, surah_name(c), pages
 
 
-def base_canvas():
+def panel_box(nlines):
+    """Panel sized to the text it holds, centred in the safe area."""
+    lay_h = int(VERSE_FONT_SIZE * LINE_RATIO)
+    lines = max(3, nlines)
+    h = lines * lay_h + 2 * PAD + 16
+    top = 190 + max(0, (730 - h) // 2)
+    return (PANEL[0], top, PANEL[2], top + h)
+
+
+def base_canvas(nlines=4):
     img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     for y in range(0, H, 2):
-        if y < 320:
-            a = int(190 * (1 - y / 320.0)) + 45
-        elif y > 1580:
-            a = int(185 * ((y - 1580) / 340.0)) + 45
+        if y < 170:
+            a = int(90 * (1 - y / 170.0)) + 30
+        elif y > 930:
+            a = int(85 * ((y - 930) / 150.0)) + 30
         else:
-            a = 45
-        d.rectangle([0, y, W, y + 2], fill=(5, 9, 16, min(235, a)))
-    d.rounded_rectangle(PANEL, radius=40, fill=(9, 13, 21, 176), outline=(236, 203, 126, 115), width=3)
-    d.rounded_rectangle((PANEL[0] + 10, PANEL[1] + 10, PANEL[2] - 10, PANEL[3] - 10),
-                        radius=32, outline=(236, 203, 126, 48), width=2)
-    return img, d
+            a = 30
+        d.rectangle([0, y, W, y + 2], fill=(4, 8, 14, min(190, a)))
+    box = panel_box(nlines)
+    d.rounded_rectangle(box, radius=30, fill=(7, 11, 18, 158), outline=(236, 203, 126, 135), width=3)
+    d.rounded_rectangle((box[0] + 9, box[1] + 9, box[2] - 9, box[3] - 9),
+                        radius=24, outline=(236, 203, 126, 58), width=2)
+    return img, d, box
 
 
 def render_page(name, page, out_path):
-    img, d = base_canvas()
-    f_title = ImageFont.truetype(FONT_TITLE, 88)
-    f_small = ImageFont.truetype(FONT_UI, 38)
-    d.text((W // 2, 88), 'القرآن الكريم', font=f_small, fill=(236, 203, 126, 205),
+    nlines = len(page.get('lines') or []) if page['kind'] == 'verses' else 3
+    img, d, box = base_canvas(nlines)
+    f_title = ImageFont.truetype(FONT_TITLE, 66)
+    f_small = ImageFont.truetype(FONT_UI, 30)
+    d.text((W // 2, 30), 'القرآن الكريم', font=f_small, fill=(236, 203, 126, 215),
            anchor='mm', direction='rtl', language='ar')
     title = 'سورة ' + name
     tw = f_title.getlength(title, direction='rtl', language='ar')
-    d.rounded_rectangle([W // 2 - tw / 2 - 60, 128, W // 2 + tw / 2 + 60, 244], radius=26,
-                        fill=(9, 13, 21, 130), outline=(236, 203, 126, 125), width=2)
-    d.text((W // 2, 186), title, font=f_title, fill=GOLD + (255,), anchor='mm',
+    tbox = [W // 2 - tw / 2 - 56, 58, W // 2 + tw / 2 + 56, 152]
+    d.rounded_rectangle(tbox, radius=22, fill=(7, 11, 18, 170), outline=(236, 203, 126, 150), width=2)
+    d.text((W // 2, 106), title, font=f_title, fill=GOLD + (255,), anchor='mm',
            direction='rtl', language='ar')
-    d.line([(70, 252), (1010, 252)], fill=(236, 203, 126, 80), width=2)
-    f_foot = ImageFont.truetype(FONT_UI, 40)
-    d.text((W - 56, 1770), 'بصوت الشيخ ياسر الدوسري', font=f_foot, fill=(236, 203, 126, 230),
-           anchor='ra', direction='rtl', language='ar')
-    d.text((56, 1774), '@sowar_kamla', font=f_foot, fill=(236, 203, 126, 185), anchor='la')
+    f_foot = ImageFont.truetype(FONT_UI, 34)
+    foot_r = 'بصوت الشيخ ياسر الدوسري'
+    foot_l = '@sowar_kamla'
+    for dx in (-1, 1):
+        d.text((W - 70 + dx, 966), foot_r, font=f_foot, fill=(0, 0, 0, 170), anchor='ra',
+               direction='rtl', language='ar')
+        d.text((70 + dx, 970), foot_l, font=f_foot, fill=(0, 0, 0, 170), anchor='la')
+    d.text((W - 70, 966), foot_r, font=f_foot, fill=(238, 208, 138, 240), anchor='ra',
+           direction='rtl', language='ar')
+    d.text((70, 970), foot_l, font=f_foot, fill=(238, 208, 138, 210), anchor='la')
     if page['kind'] == 'basmala':
-        f_b = ImageFont.truetype(FONT, 76)
-        d.text((W // 2, (PANEL[1] + PANEL[3]) // 2), 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ',
-               font=f_b, fill=TEXT_COL + (242,), anchor='mm', direction='rtl', language='ar')
+        f_b = ImageFont.truetype(FONT, 78)
+        d.text((W // 2, (box[1] + box[3]) // 2), 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ',
+               font=f_b, fill=TEXT_COL + (245,), anchor='mm', direction='rtl', language='ar')
     else:
         lay = Layout()
         block_h = len(page['lines']) * lay.line_h
-        avail = PANEL[3] - PANEL[1] - 2 * PAD
-        y = PANEL[1] + PAD + max(0, (avail - block_h) // 2)
+        avail = box[3] - box[1] - 2 * PAD
+        y = box[1] + PAD + max(0, (avail - block_h) // 2)
         cx = (PANEL[0] + PANEL[2]) // 2
         for ln in page['lines']:
-            d.text((cx, y), ' '.join(ln), font=lay.font, fill=TEXT_COL + (245,),
+            d.text((cx, y), ' '.join(ln), font=lay.font, fill=TEXT_COL + (248,),
                    anchor='ma', direction='rtl', language='ar')
             y += lay.line_h
     img.save(out_path)

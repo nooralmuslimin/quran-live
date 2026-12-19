@@ -10,7 +10,8 @@ TMP = '/tmp/reel'
 SLOT = 16          # seconds per clip
 XFADE = 1.0
 GROUP = 8
-CRF = 22
+CRF = 21
+WORKERS = int(os.environ.get('WORKERS', '4'))
 os.makedirs(TMP, exist_ok=True)
 
 clips = json.load(open(os.path.join(HERE, 'clips.json')))
@@ -53,10 +54,10 @@ def normalize(src, out, mirror=False, crop_side='center'):
     if dur <= 0.5:
         return None
     factor = max(1.0, math.ceil(SLOT / dur))
-    x = {'left': '0', 'center': '(iw-1080)/2', 'right': 'iw-1080'}[crop_side]
-    vf = (f"scale=-2:1920:flags=lanczos,crop=1080:1920:{x}:0,"
-          f"{'hflip,' if mirror else ''}setpts=PTS*{factor},fps=10,"
-          f"eq=brightness=-0.06:contrast=1.03:saturation=0.88,boxblur=9:2,format=yuv420p")
+    x = crop_side
+    vf = (f"scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,"
+          f"crop=1920:1080,{'hflip,' if mirror else ''}setpts=PTS*{factor},fps=10,"
+          f"eq=brightness=-0.03:contrast=1.03:saturation=1.02,boxblur=2:1,format=yuv420p")
     cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-i', src, '-vf', vf,
            '-t', str(SLOT), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', str(CRF),
            '-g', '50', out, '-y']
@@ -91,16 +92,21 @@ def xfade_group(paths, out):
 def main():
     passes = [(False, 'center', clips), (True, 'left', list(reversed(clips)))]
     group_files = []
+    from concurrent.futures import ThreadPoolExecutor
     for pno, (mirror, side, order) in enumerate(passes):
-        norm = []
-        for i in order:
+        def one(i):
             src = fetch(i)
             if not src:
-                continue
+                return None
             out = normalize(src, f'{TMP}/norm_{pno}_{i}.mp4', mirror=mirror, crop_side=side)
-            if out:
-                norm.append(out)
-            os.remove(src)
+            try:
+                os.remove(src)
+            except OSError:
+                pass
+            return out
+        with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+            results = list(ex.map(one, order))
+        norm = [r for r in results if r]
         print('pass', pno, 'clips', len(norm), flush=True)
         for g in range(0, len(norm), GROUP):
             part = norm[g:g + GROUP]
