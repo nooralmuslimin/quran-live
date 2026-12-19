@@ -2,13 +2,14 @@
 """Render one surah into a ready-to-push segment: moving background + Quran text
 timed to the recitation + the recitation audio itself.
 
-The render is split into chunks of at most CHUNK_SECONDS so a long surah never
-relies on one very long overlay run, and every finished segment is checked
-against the background reel to prove the text layer is really there.
+Each page is rendered as its own short video with a still overlay (-loop 1), so
+the text layer can never run out mid-surah, the pages are joined with -c copy,
+and the recitation audio is muxed once at the end. Every page segment is checked
+against the bare reel before it is accepted.
 
 usage: python make_segment.py 1 2 3 ...
 env: REEL_URL (background reel), GH_TOKEN/GITHUB_TOKEN (for gh release upload),
-     TAG (release tag, default 'segments'), CHUNK_SECONDS (default 600)
+     TAG (release tag, default 'segments')
 """
 import json, os, subprocess, sys, urllib.request
 
@@ -26,7 +27,7 @@ except Exception:
 if not os.environ.get('DATA_FILE') and CFG.get('data_file'):
     os.environ['DATA_FILE'] = CFG['data_file']
 TAG = os.environ.get('TAG') or CFG.get('tag') or 'segments'
-CHUNK = float(os.environ.get('CHUNK_SECONDS') or 600)
+FPS = 10
 REEL = '/tmp/reel.mp4'
 WORK = '/tmp/work'
 os.makedirs(WORK, exist_ok=True)
@@ -63,87 +64,20 @@ def ensure_reel():
     return probe_duration(REEL)
 
 
-def grab_frame(path, t, out):
+def grab(path, t, out):
     subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin',
                     '-ss', '%.3f' % t, '-i', path, '-frames:v', '1',
                     '-vf', 'scale=160:90', '-y', out], check=True)
     return out
 
 
-def check_overlay(seg, reel_dur, reel_offset, dur):
-    """The finished segment must differ from the bare reel everywhere we sample:
-    the text scrim and panel are drawn over the whole frame, so a frame that
-    matches the reel means the overlay layer is gone. Returns a list of failures."""
+def diff_vs_reel(seg, t_seg, t_reel):
     from PIL import Image, ImageChops, ImageStat
-    bad = []
-    for frac in (0.15, 0.55, 0.90):
-        t = min(dur * frac, max(1.0, dur - 2.0))
-        rt = (reel_offset + t) % max(1.0, reel_dur - 1.0)
-        a = grab_frame(seg, t, f'{WORK}/chk_seg.png')
-        b = grab_frame(REEL, rt, f'{WORK}/chk_reel.png')
-        ia = Image.open(a).convert('L')
-        ib = Image.open(b).convert('L')
-        m = ImageStat.Stat(ImageChops.difference(ia, ib)).mean[0]
-        print('overlay check t=%.0fs diff=%.1f' % (t, m), flush=True)
-        if m < 8.0:
-            bad.append((int(t), round(m, 1)))
-    return bad
-
-
-def render_chunks(c, pdir, pages, audio, dur, offset, reel_dur):
-    """Render the surah in CHUNK-second pieces, then join them losslessly."""
-    durs = [max(0.001, (p['end'] - p['start']) / 1000.0) for p in pages]
-    groups = []
-    cur, acc = [], 0.0
-    for k, d in enumerate(durs):
-        cur.append(k)
-        acc += d
-        if acc >= CHUNK:
-            groups.append((cur, acc))
-            cur, acc = [], 0.0
-    if cur:
-        groups.append((cur, acc))
-    print('chunks %d (%s)' % (len(groups), ','.join('%.0f' % g[1] for g in groups)), flush=True)
-
-    files = []
-    t0 = 0.0
-    for i, (idx, clen) in enumerate(groups):
-        clist = f'{pdir}/concat_{i:03d}.txt'
-        lines = []
-        for k in idx:
-            lines.append("file '%s/%05d.png'" % (pdir, k))
-            lines.append('duration %.3f' % durs[k])
-        lines.append("file '%s/%05d.png'" % (pdir, idx[-1]))
-        open(clist, 'w').write('\n'.join(lines) + '\n')
-        seek = (offset + t0) % max(1.0, reel_dur - 1.0)
-        out = f'{WORK}/surah-{c:03d}_p{i:03d}.mp4'
-        cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-nostdin',
-               '-ss', '%.3f' % seek, '-stream_loop', '-1', '-i', REEL,
-               '-f', 'concat', '-safe', '0', '-i', clist,
-               '-ss', '%.3f' % t0, '-i', audio,
-               '-filter_complex', '[1:v]fps=10,format=rgba[pg];[0:v][pg]overlay=0:0:format=auto,format=yuv420p[v]',
-               '-map', '[v]', '-map', '2:a', '-t', '%.3f' % clen, '-r', '10',
-               '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '31', '-g', '50',
-               '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
-               out, '-y']
-        subprocess.run(cmd, check=True)
-        files.append(out)
-        t0 += clen
-    out = f'{WORK}/surah-{c:03d}.mp4'
-    if len(files) == 1:
-        os.replace(files[0], out)
-        return out
-    clist = f'{WORK}/surah-{c:03d}_chunks.txt'
-    open(clist, 'w').write('\n'.join("file '%s'" % f for f in files) + '\n')
-    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-nostdin',
-                    '-f', 'concat', '-safe', '0', '-i', clist, '-c', 'copy',
-                    '-movflags', '+faststart', out, '-y'], check=True)
-    for f in files:
-        try:
-            os.remove(f)
-        except OSError:
-            pass
-    return out
+    a = grab(seg, t_seg, f'{WORK}/chk_a.png')
+    b = grab(REEL, t_reel, f'{WORK}/chk_b.png')
+    ia = Image.open(a).convert('L')
+    ib = Image.open(b).convert('L')
+    return ImageStat.Stat(ImageChops.difference(ia, ib)).mean[0]
 
 
 def build(c, reel_dur):
@@ -154,10 +88,51 @@ def build(c, reel_dur):
     pdir = f'{WORK}/pages_{c:03d}'
     _, name, pages = R.render_surah(c, pdir, audio_duration_ms=dur_ms)
     offset = int((c * 149) % max(1, reel_dur - 120))
-    out = render_chunks(c, pdir, pages, audio, dur, offset, reel_dur)
-    bad = check_overlay(out, reel_dur, offset, dur)
-    if bad:
-        raise RuntimeError('text overlay missing at %s' % bad)
+
+    segs = []
+    t0 = 0.0
+    for k, p in enumerate(pages):
+        d = max(0.05, (p['end'] - p['start']) / 1000.0)
+        if k == len(pages) - 1:
+            d = max(0.05, dur - t0)
+        frames = max(1, int(round(d * FPS)))
+        seek = (offset + t0) % max(1.0, reel_dur - 1.0)
+        out = f'{WORK}/pg-{c:03d}-{k:04d}.mp4'
+        cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-nostdin',
+               '-ss', '%.3f' % seek, '-stream_loop', '-1', '-i', REEL,
+               '-loop', '1', '-i', '%s/%05d.png' % (pdir, k),
+               '-filter_complex',
+               '[1:v]format=rgba,fps=%d[pg];[0:v][pg]overlay=0:0:format=auto,format=yuv420p[v]' % FPS,
+               '-map', '[v]', '-frames:v', str(frames), '-r', str(FPS),
+               '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '31', '-g', '50',
+               '-pix_fmt', 'yuv420p', out, '-y']
+        subprocess.run(cmd, check=True)
+        # the page must actually be drawn over the reel
+        mt = max(0.2, d / 2.0)
+        diff = diff_vs_reel(out, mt, (offset + t0 + mt) % max(1.0, reel_dur - 1.0))
+        if diff < 8.0:
+            raise RuntimeError('page %d has no overlay (diff %.1f)' % (k, diff))
+        segs.append(out)
+        t0 += d
+        if k % 10 == 0:
+            print('page %d/%d diff=%.1f' % (k, len(pages), diff), flush=True)
+
+    vlist = f'{WORK}/vlist-{c:03d}.txt'
+    open(vlist, 'w').write('\n'.join("file '%s'" % s for s in segs) + '\n')
+    vonly = f'{WORK}/video-{c:03d}.mp4'
+    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-nostdin',
+                    '-f', 'concat', '-safe', '0', '-i', vlist, '-c', 'copy',
+                    '-movflags', '+faststart', vonly, '-y'], check=True)
+    out = f'{WORK}/surah-{c:03d}.mp4'
+    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-nostdin',
+                    '-i', vonly, '-i', audio, '-map', '0:v:0', '-map', '1:a:0',
+                    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
+                    '-shortest', '-movflags', '+faststart', out, '-y'], check=True)
+    for s in segs:
+        try:
+            os.remove(s)
+        except OSError:
+            pass
     size = os.path.getsize(out)
     print('surah %d %s pages=%d dur=%.1fs size=%.1fMB kbps=%.0f'
           % (c, name, len(pages), dur, size / 1e6, size * 8 / dur / 1000), flush=True)
@@ -174,7 +149,7 @@ def build(c, reel_dur):
 def main():
     nums = [int(a) for a in sys.argv[1:]]
     reel_dur = ensure_reel()
-    print('reel', reel_dur, 'chunk', CHUNK, flush=True)
+    print('reel', reel_dur, 'fps', FPS, flush=True)
     meta = []
     for c in nums:
         try:
