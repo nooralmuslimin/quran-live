@@ -1,0 +1,82 @@
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'reel | segments | all'
+        default: 'all'
+      groups:
+        description: 'parallel jobs for segments'
+        default: '8'
+      surahs:
+        description: 'optional comma separated surah numbers (blank = all)'
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  reel:
+    if: ${{ inputs.mode == 'reel' || inputs.mode == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: deps
+        run: pip install pillow
+      - name: build reel
+        run: python render/build_reel.py
+      - name: publish reel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view assets >/dev/null 2>&1 || gh release create assets --title "Live assets" --notes "background reel"
+          gh release upload assets /tmp/reel.mp4 --clobber
+          gh release upload assets /tmp/reel_info.json --clobber
+
+  plan:
+    needs: reel
+    if: ${{ always() && (inputs.mode == 'segments' || inputs.mode == 'all') }}
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - id: m
+        run: python render/plan.py "${{ inputs.groups }}" "${{ inputs.surahs }}"
+
+  segments:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: deps
+        run: pip install pillow
+      - name: get reel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download assets --pattern 'reel.mp4' --output /tmp/reel.mp4 --clobber
+      - name: ensure release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release view segments >/dev/null 2>&1 || gh release create segments --title "Live segments" --notes "pre-rendered Quran segments" || true
+      - name: render surahs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: segments
+        run: python render/make_segment.py ${{ join(matrix.group, ' ') }}
