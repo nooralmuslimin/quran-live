@@ -1,26 +1,35 @@
-import os, subprocess, threading, time, json, re, urllib.request
+import json
+import os
+import subprocess
+import threading
+import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 RTMP = os.environ.get("RTMP_URL", "").strip()
-BASE = "https://download.quranicaudio.com/quran/yasser_ad-dussary/%03d.mp3"
+MANIFEST_URL = os.environ.get(
+    "MANIFEST_URL",
+    "https://raw.githubusercontent.com/nooralmuslimin/quran-live/main/manifest.json",
+)
 LIST = "/tmp/list.txt"
-BG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bg.mp4")
-N = 114
-BITRATE = 128000.0  # quranicaudio Dosari mp3s are 128 kbps CBR
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 state = {
     "status": "booting",
+    "version": "3-text",
     "stream_seconds": 0.0,
-    "audio_track": True,
-    "surahs": 0,
+    "current_surah": None,
+    "current_surah_name": None,
+    "segments_total": 0,
+    "segments_available": 0,
     "since": None,
     "restarts": 0,
-    "audio_seconds": 0.0,
-    "current_surah": None,
+    "position_seconds": 0,
     "last_error": None,
-    "version": "2",
 }
-durations = [0.0] * (N + 1)  # index 1..114
+
+segments = []  # manifest entries in order
+cum = []       # cumulative ms
 
 
 def log(*a):
@@ -28,7 +37,6 @@ def log(*a):
 
 
 def redact(text):
-    """Keep the stream key out of logs."""
     if RTMP:
         key = RTMP.rsplit("/", 1)[-1]
         if key and key in text:
@@ -36,92 +44,120 @@ def redact(text):
     return text
 
 
-def probe(i):
-    """Estimate each surah's length from its size (CBR 128 kbps)."""
+def load_manifest():
+    global segments, cum
+    data = None
     try:
-        req = urllib.request.Request(BASE % i, method="HEAD")
-        with urllib.request.urlopen(req, timeout=20) as r:
-            size = int(r.headers.get("content-length", 0))
-        if size > 10000:
-            durations[i] = size * 8.0 / BITRATE
-            return True
+        req = urllib.request.Request(MANIFEST_URL, headers={"User-Agent": "quran-live"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode("utf-8"))
     except Exception as e:
-        log("probe failed", i, e)
-    durations[i] = 900.0  # fallback ~15 min
-    return False
+        log("manifest fetch failed", repr(e)[:200])
+        try:
+            data = json.load(open(os.path.join(HERE, "manifest.json")))
+        except Exception as e2:
+            log("local manifest failed", repr(e2)[:200])
+    if not data:
+        raise SystemExit("no manifest")
+    segments = sorted(data["segments"], key=lambda s: s["surah"])
+    cum = []
+    total = 0
+    for s in segments:
+        total += s["duration_ms"]
+        cum.append(total)
+    state["segments_total"] = len(segments)
+    state["reel_seconds"] = data.get("reel_seconds")
+    log("manifest", len(segments), "segments", round(total / 3.6e6, 2), "hours")
 
 
-def start_offset():
-    """Resume from a surah set by START_SURAH (used to continue after YouTube's 12h cap)."""
+def url_ok(url, timeout=20):
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "quran-live"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def check_available():
+    ok = []
+    lock = threading.Lock()
+
+    def work(s):
+        if url_ok(s["url"]):
+            with lock:
+                ok.append(s)
+
+    threads = [threading.Thread(target=work, args=(s,)) for s in segments]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    ok.sort(key=lambda s: s["surah"])
+    state["segments_available"] = len(ok)
+    log("available", len(ok), "of", len(segments))
+    return ok
+
+
+def surah_at_ms(ms):
+    for i, c in enumerate(cum):
+        if ms < c:
+            return segments[i]
+    return segments[-1] if segments else None
+
+
+def write_list(entries):
+    with open(LIST, "w") as f:
+        for s in entries:
+            f.write("file '%s'\n" % s["url"])
+
+
+def start_surah():
     try:
         n = int(os.environ.get("START_SURAH", "1"))
     except ValueError:
         n = 1
-    n = min(max(n, 1), N)
-    return n
-
-
-def prepare():
-    ok = 0
-    for i in range(1, N + 1):
-        if probe(i):
-            ok += 1
-        state["surahs"] = i
-    log("audio probed", ok, "of", N, "total hours", round(sum(durations) / 3600.0, 2))
-    start = start_offset()
-    if start > 1:
-        state["audio_seconds"] = sum(durations[1:start])
-        state["current_surah"] = start
-        log("resuming from surah", start, "at", int(state["audio_seconds"]), "s")
-    state["status"] = "ready"
-
-
-def write_list(start_index):
-    """Concat list in Mushaf order, wrapping around from start_index."""
-    order = list(range(start_index, N + 1)) + list(range(1, start_index))
-    with open(LIST, "w") as f:
-        for i in order:
-            f.write("file '%s'\n" % (BASE % i))
-    return order
-
-
-def surah_at(seconds):
-    """Which surah the stream has reached after `seconds` of audio."""
-    acc = 0.0
-    for i in range(1, N + 1):
-        acc += durations[i]
-        if seconds < acc:
-            return i
-    return N
+    return min(max(n, 1), 114)
 
 
 def stream():
-    while state["surahs"] < N:
-        time.sleep(2)
+    load_manifest()
+    avail = check_available()
+    if not avail:
+        state["status"] = "no-segments"
+        log("no segments available")
+        while True:
+            time.sleep(60)
     if not RTMP:
         state["status"] = "no-key"
-        log("RTMP_URL is empty; nothing to push")
         while True:
             time.sleep(60)
 
+    start = start_surah()
+    queue = [s for s in avail if s["surah"] >= start]
+    if not queue:
+        queue = avail
+    # audio already delivered before this surah
+    base_ms = sum(s["duration_ms"] for s in segments if s["surah"] < queue[0]["surah"])
+
     while True:
-        start = surah_at(state["audio_seconds"]) if state["audio_seconds"] else 1
-        write_list(start)
-        state["current_surah"] = start
+        write_list(queue)
+        state["current_surah"] = queue[0]["surah"]
+        state["current_surah_name"] = queue[0].get("name")
         cmd = [
             "ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin",
-            "-re", "-stream_loop", "-1", "-i", BG,
+            "-re",
             "-protocol_whitelist", "file,http,https,tcp,tls,crypto",
-            "-re", "-f", "concat", "-safe", "0", "-i", LIST,
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "copy", "-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2",
+            "-f", "concat", "-safe", "0", "-i", LIST,
+            "-map", "0:v:0", "-map", "0:a:0",
+            "-c", "copy",
             "-flvflags", "no_duration_filesize",
             "-progress", "pipe:1", "-nostats",
             "-f", "flv", RTMP,
         ]
-        log("push start at surah", start, "restarts", state["restarts"])
-        started = time.time()
+        log("push start at surah", queue[0]["surah"], "restarts", state["restarts"])
         state["status"] = "connecting"
+        started = time.time()
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              bufsize=1, universal_newlines=True)
         state["since"] = started
@@ -135,15 +171,16 @@ def stream():
                         state["stream_seconds"] = max(0.0, secs)
                     except ValueError:
                         pass
-        threading.Thread(target=pump_out, args=(p,), daemon=True).start()
 
-        def pump(proc):
+        def pump_err(proc):
             for line in proc.stderr:
                 line = line.strip()
                 if line:
                     log("ffmpeg:", redact(line))
                     state["last_error"] = redact(line)[:300]
-        threading.Thread(target=pump, args=(p,), daemon=True).start()
+
+        threading.Thread(target=pump_out, args=(p,), daemon=True).start()
+        threading.Thread(target=pump_err, args=(p,), daemon=True).start()
 
         time.sleep(20)
         if p.poll() is None:
@@ -152,9 +189,15 @@ def stream():
             log("live")
         p.wait()
         ran = time.time() - started
-        state["audio_seconds"] += ran
         state["status"] = "restarting"
         log("ffmpeg exit", p.returncode, "after", int(ran), "s")
+        reached = base_ms + int(ran * 1000)
+        s = surah_at_ms(reached)
+        if s:
+            idx = [i for i, q in enumerate(avail) if q["surah"] == s["surah"]]
+            if idx:
+                queue = avail[idx[0]:] or avail
+                base_ms = sum(x["duration_ms"] for x in segments if x["surah"] < queue[0]["surah"])
         time.sleep(5)
 
 
@@ -169,13 +212,15 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         s = dict(state)
         s["uptime_seconds"] = int(time.time() - s["since"]) if s.get("since") else 0
-        pos = s.get("audio_seconds", 0.0) + s.get("stream_seconds", 0.0)
+        pos = s.get("stream_seconds", 0.0)
         s["position_seconds"] = int(pos)
         s["position_hours"] = round(pos / 3600.0, 2)
-        s["current_surah"] = surah_at(pos) if pos else s.get("current_surah")
-        s["audio_hours"] = round(s.get("audio_seconds", 0) / 3600.0, 2)
+        seg = surah_at_ms(int(pos * 1000)) if segments else None
+        if seg:
+            s["current_surah"] = seg["surah"]
+            s["current_surah_name"] = seg.get("name")
         s["server_time"] = int(time.time())
-        self._send(json.dumps(s).encode())
+        self._send(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
     def do_HEAD(self):
         self.send_response(200)
@@ -187,7 +232,6 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    threading.Thread(target=prepare, daemon=True).start()
     threading.Thread(target=stream, daemon=True).start()
     port = int(os.environ.get("PORT", 8080))
     log("listening on", port)
