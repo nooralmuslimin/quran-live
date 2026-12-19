@@ -290,26 +290,31 @@ class H(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
             return
         s = dict(state)
+        q = list(s.get("queue") or [])
         s.pop("queue", None)
         s.pop("proc", None)
         s["uptime_seconds"] = int(time.time() - s["since"]) if s.get("since") else 0
         pos = s.get("stream_seconds", 0.0)
         s["position_seconds"] = int(pos)
         s["position_hours"] = round(pos / 3600.0, 2)
-        q = s.get("queue") or []
         acc = 0.0
         cur = s.get("current_surah")
+        offset = None
         for c in q:
-            acc += seg_duration(c) / 1000.0
-            if pos < acc:
+            d = seg_duration(c) / 1000.0
+            if pos < acc + d:
                 cur = c
+                offset = pos - acc
                 break
+            acc += d
         else:
             if q:
                 cur = q[-1]
+                offset = pos - acc
         if cur:
             s["current_surah"] = cur
             s["current_surah_name"] = seg_name(cur)
+        s["surah_offset_seconds"] = int(offset) if offset is not None else None
         s["server_time"] = int(time.time())
         self._send(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
