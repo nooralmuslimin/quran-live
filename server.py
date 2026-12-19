@@ -27,6 +27,8 @@ state = {
     "skipped": [],
     "queue_len": 0,
     "queue": [],
+    "paused": False,
+    "proc": None,
     "since": None,
     "restarts": 0,
     "position_seconds": 0,
@@ -204,6 +206,9 @@ def stream():
             "-progress", "pipe:1", "-nostats",
             "-f", "flv", RTMP,
         ]
+        while state.get("paused"):
+            state["status"] = "paused"
+            time.sleep(2)
         log("push start at surah", queue[0], "queue", len(queue), "restarts", state["restarts"])
         state["status"] = "connecting"
         state["stream_seconds"] = 0.0
@@ -211,6 +216,7 @@ def stream():
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              bufsize=1, universal_newlines=True)
         state["since"] = started
+        state["proc"] = p
 
         def pump_out(proc):
             for line in proc.stdout:
@@ -271,9 +277,21 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
+        if self.path.split("?")[0] not in ("/", "/status"):
+            self._json(404, {"error": "not found"})
+            return
         s = dict(state)
         s.pop("queue", None)
+        s.pop("proc", None)
         s["uptime_seconds"] = int(time.time() - s["since"]) if s.get("since") else 0
         pos = s.get("stream_seconds", 0.0)
         s["position_seconds"] = int(pos)
@@ -294,6 +312,20 @@ class H(BaseHTTPRequestHandler):
             s["current_surah_name"] = seg_name(cur)
         s["server_time"] = int(time.time())
         self._send(json.dumps(s, ensure_ascii=False).encode("utf-8"))
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        if path == "/stop":
+            state["paused"] = True
+            proc = state.get("proc")
+            if proc and proc.poll() is None:
+                proc.terminate()
+            self._json(200, {"paused": True})
+        elif path == "/start":
+            state["paused"] = False
+            self._json(200, {"paused": False})
+        else:
+            self._json(404, {"error": "not found"})
 
     def do_HEAD(self):
         self.send_response(200)
