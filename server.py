@@ -51,6 +51,16 @@ def probe(i):
     return False
 
 
+def start_offset():
+    """Resume from a surah set by START_SURAH (used to continue after YouTube's 12h cap)."""
+    try:
+        n = int(os.environ.get("START_SURAH", "1"))
+    except ValueError:
+        n = 1
+    n = min(max(n, 1), N)
+    return n
+
+
 def prepare():
     ok = 0
     for i in range(1, N + 1):
@@ -58,6 +68,11 @@ def prepare():
             ok += 1
         state["surahs"] = i
     log("audio probed", ok, "of", N, "total hours", round(sum(durations) / 3600.0, 2))
+    start = start_offset()
+    if start > 1:
+        state["audio_seconds"] = sum(durations[1:start])
+        state["current_surah"] = start
+        log("resuming from surah", start, "at", int(state["audio_seconds"]), "s")
     state["status"] = "ready"
 
 
