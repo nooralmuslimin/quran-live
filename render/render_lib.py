@@ -14,7 +14,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = os.path.join(HERE, 'fonts/AmiriQuran-Regular.ttf')
 FONT_TITLE = os.path.join(HERE, 'fonts/Amiri-Bold.ttf')
 FONT_UI = os.path.join(HERE, 'fonts/Amiri-Regular.ttf')
-DATA = os.path.join(HERE, 'data.json.gz')
+_DATA_ENV = os.environ.get('DATA_FILE', '').strip()
+DATA = ((_DATA_ENV if os.path.isabs(_DATA_ENV) else os.path.join(HERE, '..', _DATA_ENV))
+        if _DATA_ENV else os.path.join(HERE, 'data.json.gz'))
 PANEL = (238, 182, 1682, 918)
 PAD = 44
 TEXT_W = PANEL[2] - PANEL[0] - 2 * PAD
