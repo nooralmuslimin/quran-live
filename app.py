@@ -329,7 +329,7 @@ class Panel:
         csrf = self.csrf_for(exp)
         body += """<div class="card"><form method="post" action="/action">
 <input type="hidden" name="csrf" value="%s">
-<button class="go" name="do" value="start">تشغيل البث</button>
+<button class="go" name="do" value="start" disabled title="متوقف مؤقتًا">تشغيل البث (متوقف مؤقتًا)</button>
 <button class="stop" name="do" value="stop">إيقاف البث</button>
 </form></div>""" % csrf
 
@@ -457,7 +457,7 @@ class Panel:
             do = form.get("do", "")
             try:
                 if do == "start":
-                    self.c.start()
+                    return 200, [("Content-Type", "text/html; charset=utf-8")], self.dashboard(exp, '<div class="err">تشغيل البث متوقف مؤقتًا لحد ما نقرر موضوع تيك توك.</div>')
                 elif do == "stop":
                     self.c.stop()
                 elif do == "restart":
