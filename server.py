@@ -29,7 +29,9 @@ state = {
     "skipped": [],
     "queue_len": 0,
     "queue": [],
-    "paused": False,
+    # the encoder boots paused: it must never resume pushing on its own after a
+    # deploy or a crash. Something has to press start on the panel or /start.
+    "paused": True,
     "proc": None,
     "since": None,
     "restarts": 0,
