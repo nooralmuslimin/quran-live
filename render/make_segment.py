@@ -71,19 +71,17 @@ def grab(path, t, out):
     return out
 
 
-# the text panel sits at PANEL in render_lib's 1920x1080 canvas; in the 160x90
-# frames used for checking that is this box. The panel is always much darker
-# than any footage, so it is a far better tell than the whole frame.
-CHK_BOX = (20, 15, 140, 76)
-
-
-def diff_vs_reel(seg, t_seg, t_reel):
+def diff_vs_expected(seg, t_seg, t_reel, page_png):
+    """Compare the rendered frame with what it should be: the reel frame at the
+    same moment with this page drawn over it. A frame missing the page differs
+    by the page's own contribution; a correct one differs only by compression
+    noise."""
     from PIL import Image, ImageChops, ImageStat
-    a = grab(seg, t_seg, f'{WORK}/chk_a.png')
-    b = grab(REEL, t_reel, f'{WORK}/chk_b.png')
-    ia = Image.open(a).convert('L').crop(CHK_BOX)
-    ib = Image.open(b).convert('L').crop(CHK_BOX)
-    return ImageStat.Stat(ImageChops.difference(ia, ib)).mean[0]
+    got = Image.open(grab(seg, t_seg, f'{WORK}/chk_a.png')).convert('RGB')
+    reel = Image.open(grab(REEL, t_reel, f'{WORK}/chk_b.png')).convert('RGBA')
+    page = Image.open(page_png).convert('RGBA').resize(got.size, Image.LANCZOS)
+    expected = Image.alpha_composite(reel, page).convert('RGB')
+    return ImageStat.Stat(ImageChops.difference(got, expected)).mean[0]
 
 
 def build(c, reel_dur):
@@ -115,9 +113,10 @@ def build(c, reel_dur):
         subprocess.run(cmd, check=True)
         # the page must actually be drawn over the reel
         mt = max(0.2, d / 2.0)
-        diff = diff_vs_reel(out, mt, (offset + t0 + mt) % max(1.0, reel_dur - 1.0))
-        if diff < 12.0:
-            raise RuntimeError('page %d has no overlay (diff %.1f)' % (k, diff))
+        diff = diff_vs_expected(out, mt, (offset + t0 + mt) % max(1.0, reel_dur - 1.0),
+                                '%s/%05d.png' % (pdir, k))
+        if diff > 12.0:
+            raise RuntimeError('page %d does not match its rendered frame (diff %.1f)' % (k, diff))
         segs.append(out)
         t0 += d
         if k % 10 == 0:
