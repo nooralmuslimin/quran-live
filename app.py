@@ -38,7 +38,7 @@ STYLE = """
 .row:last-child{border:0}.k{color:#9aa0aa}
 .ok{color:#4ade80}.bad{color:#f87171}.warn{color:#fbbf24}
 button{font:inherit;border:0;border-radius:10px;padding:12px 16px;margin:4px 4px 4px 0;cursor:pointer;background:#2b3140;color:#e8e8ea}
-button.go{background:#166534}button.stop{background:#7f1d1d}button.save{background:#1e3a8a}
+button.go{background:#166534}button:disabled{opacity:.45;cursor:not-allowed}button.stop{background:#7f1d1d}button.save{background:#1e3a8a}
 input,select{font:inherit;width:100%;padding:11px;border-radius:10px;border:1px solid #333a46;background:#11141a;color:#e8e8ea;margin:6px 0}
 label{display:block;margin-top:10px;color:#9aa0aa;font-size:14px}
 .err{color:#f87171;margin:8px 0}.muted{color:#6b7280;font-size:13px}
