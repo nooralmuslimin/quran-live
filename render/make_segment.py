@@ -71,12 +71,18 @@ def grab(path, t, out):
     return out
 
 
+# the text panel sits at PANEL in render_lib's 1920x1080 canvas; in the 160x90
+# frames used for checking that is this box. The panel is always much darker
+# than any footage, so it is a far better tell than the whole frame.
+CHK_BOX = (20, 15, 140, 76)
+
+
 def diff_vs_reel(seg, t_seg, t_reel):
     from PIL import Image, ImageChops, ImageStat
     a = grab(seg, t_seg, f'{WORK}/chk_a.png')
     b = grab(REEL, t_reel, f'{WORK}/chk_b.png')
-    ia = Image.open(a).convert('L')
-    ib = Image.open(b).convert('L')
+    ia = Image.open(a).convert('L').crop(CHK_BOX)
+    ib = Image.open(b).convert('L').crop(CHK_BOX)
     return ImageStat.Stat(ImageChops.difference(ia, ib)).mean[0]
 
 
@@ -110,7 +116,7 @@ def build(c, reel_dur):
         # the page must actually be drawn over the reel
         mt = max(0.2, d / 2.0)
         diff = diff_vs_reel(out, mt, (offset + t0 + mt) % max(1.0, reel_dur - 1.0))
-        if diff < 8.0:
+        if diff < 12.0:
             raise RuntimeError('page %d has no overlay (diff %.1f)' % (k, diff))
         segs.append(out)
         t0 += d
