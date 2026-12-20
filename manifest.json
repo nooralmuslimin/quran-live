@@ -1,14 +1,79 @@
 {
  "generated": "2026-12-19",
  "reel_seconds": 3200,
- "total_hours": 9.16,
- "note": "temporarily limited to surahs under 20 minutes while the long segments are re-rendered with the text fix",
+ "total_hours": 25.94,
  "segments": [
   {
    "surah": 1,
    "name": "الفاتحة",
    "duration_ms": 48541,
    "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-001.mp4"
+  },
+  {
+   "surah": 2,
+   "name": "البقرة",
+   "duration_ms": 7247940,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-002.mp4"
+  },
+  {
+   "surah": 3,
+   "name": "آل عمران",
+   "duration_ms": 4374758,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-003.mp4"
+  },
+  {
+   "surah": 4,
+   "name": "النساء",
+   "duration_ms": 4421282,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-004.mp4"
+  },
+  {
+   "surah": 5,
+   "name": "المائدة",
+   "duration_ms": 3420531,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-005.mp4"
+  },
+  {
+   "surah": 6,
+   "name": "الأنعام",
+   "duration_ms": 3623242,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-006.mp4"
+  },
+  {
+   "surah": 7,
+   "name": "الأعراف",
+   "duration_ms": 4260864,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-007.mp4"
+  },
+  {
+   "surah": 8,
+   "name": "الأنفال",
+   "duration_ms": 1546559,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-008.mp4"
+  },
+  {
+   "surah": 9,
+   "name": "التوبة",
+   "duration_ms": 3122213,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-009.mp4"
+  },
+  {
+   "surah": 10,
+   "name": "يونس",
+   "duration_ms": 2179219,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-010.mp4"
+  },
+  {
+   "surah": 11,
+   "name": "هود",
+   "duration_ms": 2362938,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-011.mp4"
+  },
+  {
+   "surah": 12,
+   "name": "يوسف",
+   "duration_ms": 2132459,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-012.mp4"
   },
   {
    "surah": 13,
@@ -29,16 +94,82 @@
    "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-015.mp4"
   },
   {
+   "surah": 16,
+   "name": "النحل",
+   "duration_ms": 2100904,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-016.mp4"
+  },
+  {
+   "surah": 17,
+   "name": "الإسراء",
+   "duration_ms": 1802115,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-017.mp4"
+  },
+  {
+   "surah": 18,
+   "name": "الكهف",
+   "duration_ms": 1744045,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-018.mp4"
+  },
+  {
    "surah": 19,
    "name": "مريم",
    "duration_ms": 1138997,
    "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-019.mp4"
   },
   {
+   "surah": 20,
+   "name": "طه",
+   "duration_ms": 1451406,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-020.mp4"
+  },
+  {
+   "surah": 21,
+   "name": "الأنبياء",
+   "duration_ms": 1418690,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-021.mp4"
+  },
+  {
+   "surah": 22,
+   "name": "الحج",
+   "duration_ms": 1465031,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-022.mp4"
+  },
+  {
+   "surah": 23,
+   "name": "المؤمنون",
+   "duration_ms": 1256208,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-023.mp4"
+  },
+  {
+   "surah": 24,
+   "name": "النور",
+   "duration_ms": 1562990,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-024.mp4"
+  },
+  {
    "surah": 25,
    "name": "الفرقان",
    "duration_ms": 1043127,
    "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-025.mp4"
+  },
+  {
+   "surah": 26,
+   "name": "الشعراء",
+   "duration_ms": 1545436,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-026.mp4"
+  },
+  {
+   "surah": 27,
+   "name": "النمل",
+   "duration_ms": 1396042,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-027.mp4"
+  },
+  {
+   "surah": 28,
+   "name": "القصص",
+   "duration_ms": 1603062,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-028.mp4"
   },
   {
    "surah": 29,
@@ -63,6 +194,12 @@
    "name": "السجدة",
    "duration_ms": 495235,
    "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-032.mp4"
+  },
+  {
+   "surah": 33,
+   "name": "الأحزاب",
+   "duration_ms": 1527986,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-033.mp4"
   },
   {
    "surah": 34,
@@ -93,6 +230,18 @@
    "name": "ص",
    "duration_ms": 849795,
    "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-038.mp4"
+  },
+  {
+   "surah": 39,
+   "name": "الزمر",
+   "duration_ms": 1384873,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-039.mp4"
+  },
+  {
+   "surah": 40,
+   "name": "غافر",
+   "duration_ms": 1438908,
+   "url": "https://github.com/nooralmuslimin/quran-live/releases/download/segments/surah-040.mp4"
   },
   {
    "surah": 41,
